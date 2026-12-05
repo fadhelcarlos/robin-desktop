@@ -87,6 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --title "Robin $VERSION" --notes "Robin $VERSION"
+          [ -f "dist/Robin-$VERSION-arm64.dmg" ] && cp "dist/Robin-$VERSION-arm64.dmg" dist/Robin-Setup-arm64.dmg
+          [ -f "dist/Robin-$VERSION-x64.dmg" ] && cp "dist/Robin-$VERSION-x64.dmg" dist/Robin-Setup-x64.dmg
           shopt -s nullglob
           files=(dist/*.dmg dist/*.zip dist/latest-mac.yml dist/*.blockmap)
           [ ${#files[@]} -gt 0 ] || { echo '::error::No Mac installers were built'; exit 1; }
