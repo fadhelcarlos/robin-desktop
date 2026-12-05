@@ -47,12 +47,15 @@ jobs:
           node-version: '24'
 
       - name: Install
-        run: npm ci
+        shell: bash
+        run: npm ci || npm install --no-audit --no-fund
 
       - name: Install the locked Electron runtime
+        shell: bash
         run: node node_modules/electron/install.js
 
       - name: Apply the release version
+        shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: node --input-type=module -e "import {setReleaseVersion} from './scripts/release-version.mjs'; setReleaseVersion(process.cwd(), process.env.RELEASE_VERSION)"
