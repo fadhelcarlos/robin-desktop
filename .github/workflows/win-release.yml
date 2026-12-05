@@ -1,0 +1,87 @@
+name: Windows release
+
+# Builds Robin's Windows installer from the private source (fadhelcarlos/robin) on this public repository's free
+# Windows runners and uploads the unsigned installer + latest.yml directly to the draft release. Manifest signing
+# stays on the owner's machine (latest.yml.sig uploaded locally). Fire it with:
+#   gh workflow run win-release.yml -R fadhelcarlos/robin-desktop -f ref=<commit> -f version=<x.y.z> -f tag=v<x.y.z>
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit of the private source"
+        required: true
+        default: "loop/progress"
+      version:
+        description: "The version the app says (x.y.z)"
+        required: true
+      tag:
+        description: "The release of this repository the installers go on (made as a draft if it isn't there)"
+        required: true
+      alias_mac:
+        description: "Also copy existing Robin-<v>-arm64/x64.dmg on the release to Robin-Setup-arm64/x64.dmg"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      ROBIN_OFFICIAL_BUILD: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: '--max-old-space-size=8192'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: fadhelcarlos/robin
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: npm ci
+
+      - name: Install the locked Electron runtime
+        run: node node_modules/electron/install.js
+
+      - name: Apply the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node --input-type=module -e "import {setReleaseVersion} from './scripts/release-version.mjs'; setReleaseVersion(process.cwd(), process.env.RELEASE_VERSION)"
+
+      - name: Build the Windows installer
+        shell: bash
+        run: npm run electron:build
+
+      - name: Put the Windows installers on the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          ALIAS_MAC: ${{ inputs.alias_mac }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --title "Robin $VERSION" --notes "Robin $VERSION"
+          cp "dist/Robin-Setup-$VERSION.exe" dist/Robin-Setup.exe
+          shopt -s nullglob
+          files=("dist/Robin-Setup-$VERSION.exe" "dist/Robin-Setup-$VERSION.exe.blockmap" "dist/Robin-Setup.exe" "dist/latest.yml")
+          existing=()
+          for f in "${files[@]}"; do [ -f "$f" ] && existing+=("$f"); done
+          [ ${#existing[@]} -gt 0 ] || { echo '::error::No Windows installers were built'; exit 1; }
+          gh release upload "$TAG" "${existing[@]}" -R "$GITHUB_REPOSITORY" --clobber
+          if [ "$ALIAS_MAC" = "true" ]; then
+            mkdir -p /tmp/mac-alias
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D /tmp/mac-alias -p "Robin-$VERSION-arm64.dmg" -p "Robin-$VERSION-x64.dmg" --clobber
+            cp "/tmp/mac-alias/Robin-$VERSION-arm64.dmg" /tmp/mac-alias/Robin-Setup-arm64.dmg
+            cp "/tmp/mac-alias/Robin-$VERSION-x64.dmg" /tmp/mac-alias/Robin-Setup-x64.dmg
+            gh release upload "$TAG" /tmp/mac-alias/Robin-Setup-arm64.dmg /tmp/mac-alias/Robin-Setup-x64.dmg -R "$GITHUB_REPOSITORY" --clobber
+          fi
