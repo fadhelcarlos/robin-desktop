@@ -62,7 +62,7 @@ jobs:
 
       - name: Build the Windows installer
         shell: bash
-        run: npm run electron:build
+        run: npm run electron:build -- --win --publish never
 
       - name: Put the Windows installers on the release
         shell: bash
